@@ -484,9 +484,10 @@ SidebarList.Parent = Sidebar
 -- Content container
 local ContentContainer = Instance.new("Frame")
 ContentContainer.Name = "ContentContainer"
-ContentContainer.Position = UDim2.new(0, 138, 0, 30)
-ContentContainer.Size = UDim2.new(1, -146, 1, -35)
+ContentContainer.Position = UDim2.new(0, 138, 0, 34)      -- was Y=30 (hugged title bar); 4px gap now
+ContentContainer.Size = UDim2.new(1, -146, 1, -42)         -- was -35; 8px bottom breathing room
 ContentContainer.BackgroundTransparency = 1
+ContentContainer.ClipsDescendants = true                   -- prevent content spilling past window frame
 ContentContainer.ZIndex = 2
 ContentContainer.Parent = MainFrame
 
@@ -554,18 +555,24 @@ local function createTab(tabName, isAi)
     local Page = Instance.new("ScrollingFrame")
     Page.Name = tabName .. "_Page"
     Page.Size = UDim2.new(1, 0, 1, 0)
+    Page.Position = UDim2.fromOffset(0, 0)
     Page.BackgroundTransparency = 1
-    Page.ScrollBarThickness = 0
+    Page.BorderSizePixel = 0
+    Page.ScrollBarThickness = 3
+    Page.ScrollBarImageColor3 = Glass.stroke
+    Page.ScrollBarImageTransparency = 0.4
     Page.CanvasSize = UDim2.new()
+    Page.CanvasPosition = Vector2.zero
     Page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    Page.ClipsDescendants = true
     Page.Visible = false
     Page.Parent = ContentContainer
 
     local PagePadding = Instance.new("UIPadding")
-    PagePadding.PaddingTop = UDim.new(0, 0)
+    PagePadding.PaddingTop = UDim.new(0, 4)
     PagePadding.PaddingBottom = UDim.new(0, 10)
-    PagePadding.PaddingLeft = UDim.new(0, 0)
-    PagePadding.PaddingRight = UDim.new(0, 5)
+    PagePadding.PaddingLeft = UDim.new(0, 2)
+    PagePadding.PaddingRight = UDim.new(0, 8)
     PagePadding.Parent = Page
 
     local PageList = Instance.new("UIListLayout")
@@ -645,6 +652,7 @@ local function createTab(tabName, isAi)
         tw(TabBtn, {BackgroundColor3 = Glass.tabActive, BackgroundTransparency = Glass.tabActiveTrans}, E.hover)
         tw(BtnStroke, {Color = Glass.accent, Transparency = 0.25}, E.snap)
         Page.Visible = true
+        Page.CanvasPosition = Vector2.zero  -- reset scroll on switch so top is always visible
         SelectionBar.Visible = true
         activeTab = TabData
     end
@@ -1057,7 +1065,44 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
     callback = callback or function() end
     options = options or {}
     multi = multi and true or false
-    local selected = multi and {} or (defaultText or "")
+
+    -- Placeholder text (safe string even if defaultText was a table of initial selections)
+    local placeholder = "— select —"
+    if type(defaultText) == "string" and defaultText ~= "" then
+        placeholder = defaultText
+    end
+
+    -- Initial selection
+    -- multi: array of chosen option strings (TBO uses table.find on this, so it must be an array)
+    -- single: the chosen option string, or ""
+    local selected
+    if multi then
+        selected = {}
+        if type(defaultText) == "table" then
+            for _, v in ipairs(defaultText) do table.insert(selected, v) end
+        end
+    else
+        selected = (type(defaultText) == "string") and defaultText or ""
+    end
+
+    local function hasSel(opt)
+        if multi then
+            for _, v in ipairs(selected) do if v == opt then return true end end
+            return false
+        end
+        return selected == opt
+    end
+
+    local function toggleSel(opt)
+        if multi then
+            for i, v in ipairs(selected) do
+                if v == opt then table.remove(selected, i); return end
+            end
+            table.insert(selected, opt)
+        else
+            selected = opt
+        end
+    end
 
     local Frame = Instance.new("Frame")
     Frame.Name = name
@@ -1092,7 +1137,7 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
     DdTxt.Size = UDim2.new(1, -24, 1, 0)
     DdTxt.Position = UDim2.new(0, 8, 0, 0)
     DdTxt.BackgroundTransparency = 1
-    DdTxt.Text = defaultText or "— select —"
+    DdTxt.Text = placeholder
     DdTxt.TextColor3 = Color3.fromRGB(220, 220, 220)
     DdTxt.TextSize = 14
     DdTxt.FontFace = MainFont
@@ -1116,10 +1161,16 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
     local open, popup = false, nil
     local function refreshText()
         if multi then
-            local n = 0; for _ in pairs(selected) do n += 1 end
-            DdTxt.Text = n == 0 and (defaultText or "— select —") or (tostring(n) .. " selected")
+            local n = #selected
+            if n == 0 then
+                DdTxt.Text = placeholder
+            elseif n == 1 then
+                DdTxt.Text = tostring(selected[1])
+            else
+                DdTxt.Text = tostring(n) .. " selected"
+            end
         else
-            DdTxt.Text = (selected and selected ~= "") and tostring(selected) or (defaultText or "— select —")
+            DdTxt.Text = (selected and selected ~= "") and tostring(selected) or placeholder
         end
     end
 
@@ -1165,7 +1216,7 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
         local ll = Instance.new("UIListLayout"); ll.Padding = UDim.new(0, 2); ll.Parent = scroll
 
         for _, opt in ipairs(options) do
-            local isSel = (multi and selected[opt]) or (not multi and selected == opt)
+            local isSel = hasSel(opt)
             local optBtn = Instance.new("TextButton")
             optBtn.Size = UDim2.new(1, -4, 0, 22)
             optBtn.BackgroundColor3 = isSel and Glass.toggleOn or Glass.row
@@ -1187,12 +1238,10 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
                 if not isSel then tw(optBtn, {BackgroundColor3 = Glass.row}, E.snap) end
             end)
             optBtn.MouseButton1Click:Connect(function()
-                if multi then
-                    selected[opt] = not selected[opt] or nil
-                    refreshText(); pcall(callback, selected); buildPopup()
-                else
-                    selected = opt; refreshText(); pcall(callback, opt); closePopup()
-                end
+                toggleSel(opt)
+                refreshText()
+                pcall(callback, selected)
+                if multi then buildPopup() else closePopup() end
             end)
         end
 
@@ -1224,14 +1273,22 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
     function dd:AddOption(opt) table.insert(options, opt); if open then buildPopup() end end
     function dd:RemoveOption(opt)
         for i, v in ipairs(options) do if v == opt then table.remove(options, i); break end end
-        if multi then selected[opt] = nil elseif selected == opt then selected = "" end
+        if multi then
+            for i, v in ipairs(selected) do if v == opt then table.remove(selected, i); break end end
+        elseif selected == opt then selected = "" end
         refreshText(); if open then buildPopup() end
     end
     function dd:Set(v)
         if multi then
             selected = {}
-            if type(v) == "table" then for _, x in ipairs(v) do selected[x] = true end end
-        else selected = v end
+            if type(v) == "table" then
+                for _, x in ipairs(v) do table.insert(selected, x) end
+            elseif type(v) == "string" and v ~= "" then
+                table.insert(selected, v)
+            end
+        else
+            selected = (type(v) == "string") and v or ""
+        end
         refreshText(); pcall(callback, selected)
     end
     function dd:Get() return selected end
@@ -1241,6 +1298,13 @@ local function AddDropdown(page, name, options, callback, multi, defaultText)
         function() return selected end,
         function(v) dd:Set(v) end)
     refreshText()
+
+    -- Fire callback immediately with the initial default so consumer globals (e.g. AutoLockOnMethod)
+    -- are populated before any code that reads them runs.
+    if (multi and #selected > 0) or (not multi and selected ~= "") then
+        task.defer(function() pcall(callback, selected) end)
+    end
+
     return dd
 end
 
@@ -1353,11 +1417,13 @@ ResizeHandle.MouseEnter:Connect(function() tw(ResizeHandle, {ImageTransparency =
 ResizeHandle.MouseLeave:Connect(function() tw(ResizeHandle, {ImageTransparency = 0.3}, E.snap) end)
 
 local function clampToScreen()
+    -- Free drag — no clamping. Keep only a tiny grip strip visible so window can always be grabbed back.
     local absPos = MainFrame.AbsolutePosition
     local absSize = MainFrame.AbsoluteSize
     local viewport = workspace.CurrentCamera.ViewportSize
-    local newX = math.clamp(absPos.X, 0, viewport.X - absSize.X)
-    local newY = math.clamp(absPos.Y, 0, viewport.Y - absSize.Y)
+    local GRIP = 20  -- px that must remain on-screen so the titlebar is grabbable
+    local newX = math.clamp(absPos.X, -(absSize.X - GRIP), viewport.X - GRIP)
+    local newY = math.clamp(absPos.Y, 0, viewport.Y - GRIP) -- never above top so title is clickable
     MainFrame.Position = UDim2.new(0, newX, 0, newY)
 end
 
