@@ -1,4 +1,4 @@
--- TBO | Jujutsu Shenanigans — Glassmorphism UI Library
+print("Hello, world!");-- TBO | Jujutsu Shenanigans — Glassmorphism UI Library
 -- Based on user's own 1:1 original replica (glass + orbs + reflections, byte-perfect)
 -- + TBO-compatible lib API (CreateWindow / AddTab / AddAiTab / tab:* / configs)
 -- + button animations (hover tween, press pulse, ripple)
@@ -1337,6 +1337,157 @@ local function AddKeybind(page, name, defaultKey, callback)
     return Pill
 end
 
+-- ============================================================================
+-- Combined Toggle + Keybind control (one row = on/off switch + bind key)
+-- Row: [ label .......... [Key] (switch) ]
+--   * click the row (not the pill) -> toggles on/off
+--   * click the pill -> rebind listening
+--   * press the bound key -> flips the switch
+--   * callback is fired as callback(active) on every state change
+-- ============================================================================
+local function AddToggleKeybind(page, text, default, defaultKey, callback)
+    callback = callback or function() end
+    local key = defaultKey or Enum.KeyCode.Unknown
+
+    local Frame = Instance.new("TextButton")
+    Frame.Name = text
+    Frame.Size = UDim2.new(0.98, 0, 0, 36)
+    Frame.Text = ""
+    Frame.AutoButtonColor = false
+    Frame.Parent = page
+    local rowStroke = styleGlassRow(Frame)
+    local Corner = Instance.new("UICorner"); Corner.CornerRadius = UDim.new(0, 6); Corner.Parent = Frame
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, -150, 1, 0)      -- leave room for pill + switch
+    Label.Position = UDim2.new(0, 10, 0, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = text
+    Label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Label.TextSize = 18
+    Label.FontFace = MainFont
+    Label.TextXAlignment = Enum.TextXAlignment.Center
+    Label.Parent = Frame
+
+    -- on/off switch (far right)
+    local SwitchFrame = Instance.new("Frame")
+    SwitchFrame.Size = UDim2.new(0, 40, 0, 24)
+    SwitchFrame.Position = UDim2.new(1, -50, 0.5, -12)
+    SwitchFrame.BackgroundColor3 = default and Glass.toggleOn or Glass.toggleOff
+    SwitchFrame.BackgroundTransparency = default and 0.05 or 0.3
+    SwitchFrame.BorderSizePixel = 0
+    SwitchFrame.Parent = Frame
+    local SwitchCorner = Instance.new("UICorner"); SwitchCorner.CornerRadius = UDim.new(1, 0); SwitchCorner.Parent = SwitchFrame
+
+    local Knob = Instance.new("Frame")
+    Knob.Size = UDim2.new(0, 20, 0, 20)
+    Knob.Position = default and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 2, 0.5, -10)
+    Knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    Knob.BorderSizePixel = 0
+    Knob.Parent = SwitchFrame
+    local KnobCorner = Instance.new("UICorner"); KnobCorner.CornerRadius = UDim.new(1, 0); KnobCorner.Parent = Knob
+
+    -- keybind pill (left of the switch) — own TextButton so clicking it rebinds
+    -- instead of toggling the row (a child button consumes the click)
+    local Pill = Instance.new("TextButton")
+    Pill.Size = UDim2.fromOffset(84, 24)
+    Pill.Position = UDim2.new(1, -140, 0.5, -12)
+    Pill.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+    Pill.BackgroundTransparency = 0.1
+    Pill.AutoButtonColor = false
+    Pill.Text = "[" .. keyName(key) .. "]"
+    Pill.TextColor3 = Color3.fromRGB(230, 230, 230)
+    Pill.TextSize = 14
+    Pill.FontFace = MainFont
+    Pill.Parent = Frame
+    local PillCorner = Instance.new("UICorner"); PillCorner.CornerRadius = UDim.new(0, 5); PillCorner.Parent = Pill
+    local PillStroke = Instance.new("UIStroke"); PillStroke.Color = Glass.stroke; PillStroke.Thickness = 1; PillStroke.Transparency = 0.5; PillStroke.Parent = Pill
+
+    local active = default or false
+    local function apply(a, animate)
+        active = a and true or false
+        local colorInfo = (animate == false) and TweenInfo.new(0) or E.hover
+        local knobInfo  = (animate == false) and TweenInfo.new(0) or E.slide
+        TweenService:Create(SwitchFrame, colorInfo, {
+            BackgroundColor3 = active and Glass.toggleOn or Glass.toggleOff,
+            BackgroundTransparency = active and 0.05 or 0.3,
+        }):Play()
+        TweenService:Create(Knob, knobInfo, {
+            Position = active and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 2, 0.5, -10),
+        }):Play()
+    end
+
+    Frame.MouseEnter:Connect(function()
+        tw(Frame, {BackgroundColor3 = Glass.rowHover}, E.snap)
+        tw(rowStroke, {Color = Glass.accentSoft, Transparency = 0.4}, E.snap)
+    end)
+    Frame.MouseLeave:Connect(function()
+        tw(Frame, {BackgroundColor3 = Glass.row}, E.snap)
+        tw(rowStroke, {Color = Glass.stroke, Transparency = 0.6}, E.snap)
+    end)
+
+    -- click row toggles
+    Frame.MouseButton1Click:Connect(function()
+        apply(not active, true)
+        pcall(callback, active)
+    end)
+
+    -- click pill rebinds
+    local listening = false
+    Pill.MouseButton1Click:Connect(function()
+        if listening then return end
+        listening = true
+        _anyKeybindListening = true
+        Pill.Text = "[...]"
+        tw(Pill, {BackgroundColor3 = Glass.accent, TextColor3 = Glass.bg}, E.snap)
+        local conn
+        conn = UserInputService.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                conn:Disconnect()
+                if input.KeyCode ~= Enum.KeyCode.Escape and input.KeyCode ~= Enum.KeyCode.Unknown then
+                    key = input.KeyCode
+                end
+                Pill.Text = "[" .. keyName(key) .. "]"
+                tw(Pill, {BackgroundColor3 = Color3.fromRGB(18, 18, 24), TextColor3 = Color3.fromRGB(230, 230, 230)}, E.snap)
+                task.delay(0.1, function()
+                    listening = false
+                    _anyKeybindListening = false
+                end)
+            end
+        end)
+    end)
+
+    -- press bound key flips the switch
+    UserInputService.InputBegan:Connect(function(input, gp)
+        if gp or listening or _anyKeybindListening then return end
+        if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == key then
+            apply(not active, true)
+            pcall(callback, active)
+        end
+    end)
+
+    -- config persistence: both the on/off state and the bound key
+    registerBinding("Toggle:" .. text,
+        function() return active end,
+        function(v) apply(v, false); pcall(callback, active) end)
+    registerBinding("Keybind:" .. text,
+        function() return key.Name end,
+        function(v)
+            local ok, enum = pcall(function() return Enum.KeyCode[v] end)
+            if ok and enum then key = enum; Pill.Text = "[" .. keyName(key) .. "]" end
+        end)
+
+    local obj = {}
+    function obj:Set(v) apply(v, true); pcall(callback, active) end
+    function obj:Get() return active end
+    function obj:SetKey(k)
+        if typeof(k) == "EnumItem" and k.EnumType == Enum.KeyCode then
+            key = k; Pill.Text = "[" .. keyName(key) .. "]"
+        end
+    end
+    return obj
+end
+
 local function AddDropdown(page, name, options, callback, multi, defaultText)
     callback = callback or function() end
     options = options or {}
@@ -1893,6 +2044,7 @@ local function wrapTab(tabData)
     t.AddSlider        = hook("Slider",    AddSlider)
     t.AddButton        = hook("Button",    AddButton)
     t.AddKeybind       = hook("Keybind",   AddKeybind)
+    t.AddToggleKeybind = hook("ToggleKeybind", AddToggleKeybind)
     t.AddTextBox       = hook("TextBox",   AddTextBox)
     t.AddDropdown      = hook("Dropdown",  AddDropdown)
     t.AddLabel         = hook("Label",     AddLabel)
