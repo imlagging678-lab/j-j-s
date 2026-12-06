@@ -1,0 +1,61 @@
+	-- === TBO tam kapanma: X butonu / lib:Destroy her şeyi durdursun ===
+	do
+		local function TBO_FullCleanup()
+			local RS = game:GetService("RunService")
+			local plr = game:GetService("Players").LocalPlayer
+			for _, t in ipairs({
+				"UpdateList","Auto-LockOn","LockOnCam","Doors","Auto-QTE","Parkour-Inf",
+				"Anti-Ragdoll","Anti-Counter","Anti-Stun","Auto-Time","Auto-Air","M1-Farm",
+				"Inf-Range","Auto-Burst","Auto-SoundBoard","LowHp","Walk-Domain","SpamDash",
+				"AntiBuildLag","Auto-YutaFlash",
+			}) do pcall(function() RS:UnbindFromRenderStep(t) end) end
+			for _, k in ipairs({
+				"TBOjjs","Respawnyea","AutoBlock","AutoCounter","autopunish","Stop","ShutUp",
+				"LockedOnPlayersOnly","AutoFeint","KnockBackForceE",
+				"__TBOP_BFV3_ON","__TBOP_CH_ON","__TBOP_BFV3_SUPPRESS","DOMAIN_CHECK",
+			}) do pcall(function() getgenv()[k] = false end) end
+			for _, name in ipairs({
+				"BLACKFLASHV3","BLACKFLASHV3_CC","BFCHAIN","BFCHAIN_CC","BLACKFLASH","BLACKFLASH_CHARCONN",
+				"BLACKFLASHCHAIN","BLACKFLASHCHAIN_CHARCONN","TODOBLACKFLASH","TODOBLACKFLASH_CHARCONN",
+				"SHUTUP","SHUTUP_CHARCONN","PERFECTSWAP","PERFECTSWAP_CHARCONN","EARTHQUAKE","EARTHQUAKE_CHARCONN",
+				"REVERSALRED","REVERSALRED_CHARCONN","NUEVARIANT","NUEVARIANT_CHARCONN","FROGVARIANT","FROGVARIANT_CHARCONN",
+				"WORLDSLASH","WORLDSLASH_CHARCONN","GOJOKILLALL","GOJOKILLALL_CHARCONN","TODOBRING","TODOBRING_CHARCONN",
+				"INSTANTRESPAWN","FORCERESET",
+			}) do
+				local v = _G[name]
+				if typeof(v) == "RBXScriptConnection" then pcall(function() v:Disconnect() end)
+				elseif type(v) == "table" then
+					for _, c in pairs(v) do if typeof(c) == "RBXScriptConnection" then pcall(function() c:Disconnect() end) end end
+				end
+				_G[name] = nil
+			end
+			local char = plr.Character
+			if char then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if hum then pcall(function() hum.PlatformStand = false end) end
+				local hrp = char:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					for _, c in ipairs(hrp:GetChildren()) do
+						if c:IsA("BodyMover") then pcall(function() c:Destroy() end) end
+					end
+				end
+			end
+			local pg = plr:FindFirstChild("PlayerGui")
+			if pg then
+				for _, g in ipairs(pg:GetChildren()) do
+					if g.Name == "AkaliNotif" or g.Name == "SpawnTrain" or g.Name == "TrainCountdownGui" then
+						pcall(function() g:Destroy() end)
+					end
+				end
+			end
+		end
+		getgenv().TBO_FullUnload = TBO_FullCleanup
+		-- X butonu lib:Destroy çağırınca önce temizlik çalışsın
+		if type(lib.Destroy) == "function" then
+			local _origDestroy = lib.Destroy
+			lib.Destroy = function(self, ...)
+				pcall(TBO_FullCleanup)
+				return _origDestroy(self, ...)
+			end
+		end
+	end
